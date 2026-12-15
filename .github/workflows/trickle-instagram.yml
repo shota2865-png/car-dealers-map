@@ -1,0 +1,55 @@
+name: トリクルの画像投稿（Instagram）
+
+# ------------------------------------------------------------
+# trickle/queue.json の次の投稿を、1 回に 1 本ずつ Instagram に出す。
+# 時刻（日本時間）: 7:30 / 12:00 / 17:30 / 20:00 / 22:00（GitHub の都合で数分〜数十分遅れることがある）
+# 投稿のリストと画像は作業ブランチ（env.TRICKLE_REF）から読む。毎日の追加でマージがいらないように。
+# 出した投稿は trickle/posted.json に書いて、そのブランチに戻す。
+# 鍵: Secrets の TRICKLE_IG_TOKEN（Instagram API の長期トークン。60 日で切れる）
+# 手で動かす（Run workflow）と、すぐに次の 1 本を出す。dry にすると出さずに中身だけ見る。
+# ------------------------------------------------------------
+
+on:
+  schedule:
+    - cron: "30 22 * * *"   # 7:30 JST
+    - cron: "0 3 * * *"     # 12:00 JST
+    - cron: "30 8 * * *"    # 17:30 JST
+    - cron: "0 11 * * *"    # 20:00 JST
+    - cron: "0 13 * * *"    # 22:00 JST
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "出さずに中身だけ見る"
+        type: boolean
+        default: false
+
+concurrency:
+  group: trickle-instagram
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  TRICKLE_REF: claude/friendly-einstein-4zvuo1
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TRICKLE_REF }}
+      - name: 次の 1 本を出す
+        env:
+          TRICKLE_IG_TOKEN: ${{ secrets.TRICKLE_IG_TOKEN }}
+        run: python trickle/publish.py ${{ inputs.dry && '--dry' || '' }}
+      - name: 出した記録を残す
+        if: ${{ !inputs.dry }}
+        run: |
+          git config user.name "trickle-bot"
+          git config user.email "trickle-bot@users.noreply.github.com"
+          git add trickle/posted.json
+          git diff --cached --quiet && exit 0
+          git commit -m "トリクル: 投稿済みを記録"
+          for i in 1 2 3; do git pull --rebase -q origin "$TRICKLE_REF" && git push -q origin HEAD:"$TRICKLE_REF" && break; sleep 5; done
