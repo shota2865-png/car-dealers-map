@@ -3,7 +3,8 @@ name: トリクルの画像投稿（Instagram）
 # ------------------------------------------------------------
 # trickle/queue.json の次の投稿を、1 回に 1 本ずつ Instagram に出す。
 # 時刻（日本時間）: 7:30 / 12:00 / 17:30 / 20:00 / 22:00（GitHub の都合で数分〜数十分遅れることがある）
-# 出した投稿は trickle/posted.json に書いて main に戻す。
+# 投稿のリストと画像は作業ブランチ（env.TRICKLE_REF）から読む。毎日の追加でマージがいらないように。
+# 出した投稿は trickle/posted.json に書いて、そのブランチに戻す。
 # 鍵: Secrets の TRICKLE_IG_TOKEN（Instagram API の長期トークン。60 日で切れる）
 # 手で動かす（Run workflow）と、すぐに次の 1 本を出す。dry にすると出さずに中身だけ見る。
 # ------------------------------------------------------------
@@ -29,11 +30,16 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  TRICKLE_REF: claude/friendly-einstein-4zvuo1
+
 jobs:
   post:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TRICKLE_REF }}
       - name: 次の 1 本を出す
         env:
           TRICKLE_IG_TOKEN: ${{ secrets.TRICKLE_IG_TOKEN }}
@@ -46,4 +52,4 @@ jobs:
           git add trickle/posted.json
           git diff --cached --quiet && exit 0
           git commit -m "トリクル: 投稿済みを記録"
-          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+          for i in 1 2 3; do git pull --rebase -q origin "$TRICKLE_REF" && git push -q origin HEAD:"$TRICKLE_REF" && break; sleep 5; done
